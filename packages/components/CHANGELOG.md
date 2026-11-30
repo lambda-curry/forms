@@ -1,5 +1,11 @@
 # @lambdacurry/forms
 
+## 0.24.1
+
+### Patch Changes
+
+- 8b9e1b7: Add MIT license so the published package declares a license.
+
 ## 0.24.0
 
 ### Minor Changes
