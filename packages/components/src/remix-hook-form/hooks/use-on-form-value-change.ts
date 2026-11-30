@@ -90,16 +90,21 @@ export const useOnFormValueChange = <
 
     const { watch, getValues } = formMethods;
 
+    // Track the previous value ourselves: inside a watch callback the form state already holds the
+    // new value, so getValues(name) cannot provide it. Seeding here also resets it when `name` changes.
+    let prevValue = getValues(name);
+
     // Subscribe to the field value changes
-    const subscription = watch(((value, { name: changedFieldName }) => {
+    const subscription = watch(((_value, { name: changedFieldName }) => {
+      const currentValue = getValues(name);
+
       // Only trigger onChange if the watched field changed
       if (changedFieldName === name) {
-        const currentValue = value[name] as PathValue<TFieldValues, TName>;
-        // Get previous value from the form state
-        const prevValue = getValues(name);
-
         onChange(currentValue, prevValue);
       }
+
+      // Keep tracking through other updates too (e.g. reset() fires without a field name)
+      prevValue = currentValue;
     }) as WatchObserver<TFieldValues>);
 
     // Cleanup subscription on unmount

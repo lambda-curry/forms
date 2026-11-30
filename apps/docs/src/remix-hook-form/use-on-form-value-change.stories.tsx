@@ -576,3 +576,63 @@ export const ConditionalFields: Story = {
   ],
 };
 */
+
+// ============================================================================
+// Story 4: Previous Value
+// ============================================================================
+const previousValueSchema = z.object({
+  nickname: z.string(),
+});
+
+type PreviousValueFormData = z.infer<typeof previousValueSchema>;
+
+const PreviousValueExample = () => {
+  const fetcher = useFetcher();
+  const [lastChange, setLastChange] = useState<{ prev: string; next: string } | null>(null);
+
+  const rawMethods = useRemixForm<PreviousValueFormData>({
+    resolver: zodResolver(previousValueSchema),
+    defaultValues: { nickname: 'Al' },
+    fetcher,
+    submitConfig: { action: '/', method: 'post' },
+  });
+
+  const methods = useMemo(() => rawMethods, [rawMethods]);
+
+  const handleNicknameChange = useCallback((next: string, prev: string) => setLastChange({ prev, next }), []);
+
+  useOnFormValueChange({
+    name: 'nickname',
+    methods,
+    onChange: handleNicknameChange,
+  });
+
+  return (
+    <RemixFormProvider {...methods}>
+      <form onSubmit={methods.handleSubmit} className="w-96 space-y-4">
+        <TextField name="nickname" label="Nickname" description="The callback receives the new and previous value" />
+        <p data-testid="last-change">
+          {lastChange ? `Changed from "${lastChange.prev}" to "${lastChange.next}"` : 'No changes yet'}
+        </p>
+      </form>
+    </RemixFormProvider>
+  );
+};
+
+export const PreviousValue: Story = {
+  play: async ({ canvasElement }: StoryContext) => {
+    const canvas = within(canvasElement);
+
+    const input = await canvas.findByLabelText(/nickname/i);
+    expect(canvas.getByTestId('last-change')).toHaveTextContent('No changes yet');
+
+    await userEvent.type(input, 'ex');
+
+    await waitFor(() => expect(canvas.getByTestId('last-change')).toHaveTextContent('Changed from "Ale" to "Alex"'));
+  },
+  decorators: [
+    withReactRouterStubDecorator({
+      routes: [{ path: '/', Component: PreviousValueExample }],
+    }),
+  ],
+};
