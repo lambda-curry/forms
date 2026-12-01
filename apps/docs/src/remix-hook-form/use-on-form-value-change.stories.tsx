@@ -588,7 +588,7 @@ type PreviousValueFormData = z.infer<typeof previousValueSchema>;
 
 const PreviousValueExample = () => {
   const fetcher = useFetcher();
-  const [lastChange, setLastChange] = useState<{ prev: string; next: string } | null>(null);
+  const [changes, setChanges] = useState<string[]>([]);
 
   const rawMethods = useRemixForm<PreviousValueFormData>({
     resolver: zodResolver(previousValueSchema),
@@ -599,7 +599,20 @@ const PreviousValueExample = () => {
 
   const methods = useMemo(() => rawMethods, [rawMethods]);
 
-  const handleNicknameChange = useCallback((next: string, prev: string) => setLastChange({ prev, next }), []);
+  // Log every (prev → next) pair, and capitalize the first letter. The setValue call re-enters the
+  // hook for the same field, so the log also shows that nested changes get the right previous value.
+  const handleNicknameChange = useCallback(
+    (next: string, prev: string) => {
+      // React Hook Form can notify again after setValue without a new value; skip those
+      if (next === prev) return;
+
+      setChanges((log) => [...log, `${JSON.stringify(prev)} → ${JSON.stringify(next)}`]);
+
+      const capitalized = next.charAt(0).toUpperCase() + next.slice(1);
+      if (capitalized !== next) methods.setValue('nickname', capitalized);
+    },
+    [methods],
+  );
 
   useOnFormValueChange({
     name: 'nickname',
@@ -610,25 +623,47 @@ const PreviousValueExample = () => {
   return (
     <RemixFormProvider {...methods}>
       <fetcher.Form onSubmit={methods.handleSubmit} className="w-96 space-y-4">
-        <TextField name="nickname" label="Nickname" description="The callback receives the new and previous value" />
-        <p data-testid="last-change">
-          {lastChange ? `Changed from "${lastChange.prev}" to "${lastChange.next}"` : 'No changes yet'}
-        </p>
+        <TextField
+          name="nickname"
+          label="Nickname"
+          description="Capitalized automatically. Each change is logged with its previous value."
+        />
+        {changes.length === 0 ? (
+          <p>No changes yet</p>
+        ) : (
+          <ol aria-label="Change log" className="list-decimal pl-6 text-sm">
+            {changes.map((change, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: append-only log, entries can repeat
+              <li key={index}>{change}</li>
+            ))}
+          </ol>
+        )}
       </fetcher.Form>
     </RemixFormProvider>
   );
 };
+
+const getChangeLog = (canvas: ReturnType<typeof within>) =>
+  canvas.getAllByRole('listitem').map((item) => item.textContent);
 
 export const PreviousValue: Story = {
   play: async ({ canvasElement }: StoryContext) => {
     const canvas = within(canvasElement);
 
     const input = await canvas.findByLabelText(/nickname/i);
-    expect(canvas.getByTestId('last-change')).toHaveTextContent('No changes yet');
+    expect(canvas.getByText('No changes yet')).toBeInTheDocument();
 
+    // Plain edits: each change receives the value before it
     await userEvent.type(input, 'ex');
+    await waitFor(() => expect(getChangeLog(canvas)).toEqual(['"Al" → "Ale"', '"Ale" → "Alex"']));
 
-    await waitFor(() => expect(canvas.getByTestId('last-change')).toHaveTextContent('Changed from "Ale" to "Alex"'));
+    // Same-field normalization: typing "a" is rewritten to "A" by setValue inside onChange.
+    // The nested change must see "a" as its previous value, and the next edit must see "A".
+    await userEvent.clear(input);
+    await userEvent.type(input, 'al');
+
+    await waitFor(() => expect(input).toHaveValue('Al'));
+    expect(getChangeLog(canvas).slice(2)).toEqual(['"Alex" → ""', '"" → "a"', '"a" → "A"', '"A" → "Al"']);
   },
   decorators: [
     withReactRouterStubDecorator({
