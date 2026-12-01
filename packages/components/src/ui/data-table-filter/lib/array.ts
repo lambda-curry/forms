@@ -1,5 +1,6 @@
 export function intersection<T>(a: T[], b: T[]): T[] {
-  return a.filter((x) => b.includes(x));
+  const set = new Set(b);
+  return a.filter((x) => set.has(x));
 }
 
 /**
@@ -97,9 +98,19 @@ function deepEqual(a: unknown, b: unknown): boolean {
 export function uniq<T>(arr: T[]): T[] {
   // Use a Map where key is the deep hash and value is an array of items sharing the same hash.
   const seen = new Map<string, T[]>();
+  const primitives = new Set<unknown>();
   const result: T[] = [];
 
   for (const item of arr) {
+    const type = typeof item;
+    if (item === null || (type !== 'object' && type !== 'function')) {
+      if (!primitives.has(item)) {
+        primitives.add(item);
+        result.push(item);
+      }
+      continue;
+    }
+
     const hash = deepHash(item);
     if (seen.has(hash)) {
       // There is a potential duplicate; check the stored items with the same hash.
@@ -138,7 +149,8 @@ export function addUniq<T>(arr: T[], values: T[]): T[] {
 }
 
 export function removeUniq<T>(arr: T[], values: T[]): T[] {
-  return arr.filter((v) => !values.includes(v));
+  const set = new Set(values);
+  return arr.filter((v) => !set.has(v));
 }
 
 export function isAnyOf<T>(value: T, values: T[]): boolean {

@@ -4,6 +4,7 @@ import { useOnFormValueChange } from '@lambdacurry/forms/remix-hook-form/hooks/u
 import { Select } from '@lambdacurry/forms/remix-hook-form/select';
 import { TextField } from '@lambdacurry/forms/remix-hook-form/text-field';
 import type { Meta, StoryContext, StoryObj } from '@storybook/react-vite';
+import { useFieldArray } from 'react-hook-form';
 import { expect, userEvent, within, waitFor } from '@storybook/test';
 import { useState, useMemo, useCallback } from 'react';
 import { useFetcher } from 'react-router';
@@ -576,3 +577,159 @@ export const ConditionalFields: Story = {
   ],
 };
 */
+
+// ============================================================================
+// Story 4: Previous Value
+// ============================================================================
+const previousValueSchema = z.object({
+  nickname: z.string(),
+});
+
+type PreviousValueFormData = z.infer<typeof previousValueSchema>;
+
+const PreviousValueExample = () => {
+  const fetcher = useFetcher();
+  const [changes, setChanges] = useState<string[]>([]);
+
+  const rawMethods = useRemixForm<PreviousValueFormData>({
+    resolver: zodResolver(previousValueSchema),
+    defaultValues: { nickname: 'Al' },
+    fetcher,
+    submitConfig: { action: '/', method: 'post' },
+  });
+
+  const methods = useMemo(() => rawMethods, [rawMethods]);
+
+  // Log every (prev → next) pair, and capitalize the first letter. The setValue call re-enters the
+  // hook for the same field, so the log also shows that nested changes get the right previous value.
+  const handleNicknameChange = useCallback(
+    (next: string, prev: string) => {
+      setChanges((log) => [...log, `${JSON.stringify(prev)} → ${JSON.stringify(next)}`]);
+
+      const capitalized = next.charAt(0).toUpperCase() + next.slice(1);
+      if (capitalized !== next) methods.setValue('nickname', capitalized);
+    },
+    [methods],
+  );
+
+  useOnFormValueChange({
+    name: 'nickname',
+    methods,
+    onChange: handleNicknameChange,
+  });
+
+  return (
+    <RemixFormProvider {...methods}>
+      <fetcher.Form onSubmit={methods.handleSubmit} className="w-96 space-y-4">
+        <TextField
+          name="nickname"
+          label="Nickname"
+          description="Capitalized automatically. Each change is logged with its previous value."
+        />
+        {changes.length === 0 ? (
+          <p>No changes yet</p>
+        ) : (
+          <ol aria-label="Change log" className="list-decimal pl-6 text-sm">
+            {changes.map((change, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: append-only log, entries can repeat
+              <li key={index}>{change}</li>
+            ))}
+          </ol>
+        )}
+      </fetcher.Form>
+    </RemixFormProvider>
+  );
+};
+
+const getChangeLog = (canvas: ReturnType<typeof within>) =>
+  canvas.getAllByRole('listitem').map((item: HTMLElement) => item.textContent);
+
+export const PreviousValue: Story = {
+  play: async ({ canvasElement }: StoryContext) => {
+    const canvas = within(canvasElement);
+
+    const input = await canvas.findByLabelText(/nickname/i);
+    expect(canvas.getByText('No changes yet')).toBeInTheDocument();
+
+    // Plain edits: each change receives the value before it
+    await userEvent.type(input, 'ex');
+    await waitFor(() => expect(getChangeLog(canvas)).toEqual(['"Al" → "Ale"', '"Ale" → "Alex"']));
+
+    // Same-field normalization: typing "a" is rewritten to "A" by setValue inside onChange.
+    // The nested change must see "a" as its previous value, and the next edit must see "A".
+    await userEvent.clear(input);
+    await userEvent.type(input, 'al');
+
+    await waitFor(() => expect(input).toHaveValue('Al'));
+    expect(getChangeLog(canvas).slice(2)).toEqual(['"Alex" → ""', '"" → "a"', '"a" → "A"', '"A" → "Al"']);
+  },
+  decorators: [
+    withReactRouterStubDecorator({
+      routes: [{ path: '/', Component: PreviousValueExample }],
+    }),
+  ],
+};
+
+// ============================================================================
+// Story 5: Field Array
+// ============================================================================
+type GuestListFormData = { guests: { name: string }[] };
+
+const FieldArrayExample = () => {
+  const fetcher = useFetcher();
+  const [changes, setChanges] = useState<string[]>([]);
+
+  const methods = useRemixForm<GuestListFormData>({
+    defaultValues: { guests: [] },
+    fetcher,
+    submitConfig: { action: '/', method: 'post' },
+  });
+
+  const { fields, append } = useFieldArray({ control: methods.control, name: 'guests' });
+
+  // useFieldArray re-renders before it reports the change, so this also checks that the hook's
+  // tracked previous value survives a render (useRemixForm returns a new methods object each time).
+  const handleGuestsChange = useCallback(
+    (next: GuestListFormData['guests'], prev: GuestListFormData['guests']) =>
+      setChanges((log) => [...log, `${prev.length} → ${next.length} guests`]),
+    [],
+  );
+
+  useOnFormValueChange({
+    name: 'guests',
+    methods,
+    onChange: handleGuestsChange,
+  });
+
+  return (
+    <RemixFormProvider {...methods}>
+      <fetcher.Form onSubmit={methods.handleSubmit} className="w-96 space-y-4">
+        <Button type="button" onClick={() => append({ name: `Guest ${fields.length + 1}` })}>
+          Add guest
+        </Button>
+        <p>{fields.length} guests</p>
+        <p data-testid="guest-changes">{changes.length ? changes.join(', ') : 'No changes yet'}</p>
+      </fetcher.Form>
+    </RemixFormProvider>
+  );
+};
+
+export const FieldArray: Story = {
+  play: async ({ canvasElement }: StoryContext) => {
+    const canvas = within(canvasElement);
+
+    const addButton = await canvas.findByRole('button', { name: /add guest/i });
+    expect(canvas.getByTestId('guest-changes')).toHaveTextContent('No changes yet');
+
+    await userEvent.click(addButton);
+    await userEvent.click(addButton);
+
+    await canvas.findByText('2 guests');
+    await waitFor(() => expect(canvas.getByTestId('guest-changes')).toHaveTextContent(/^0 → 1 guests, 1 → 2 guests$/));
+  },
+  decorators: [
+    withReactRouterStubDecorator({
+      routes: [{ path: '/', Component: FieldArrayExample }],
+    }),
+  ],
+};
