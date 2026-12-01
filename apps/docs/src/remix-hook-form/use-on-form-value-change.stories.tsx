@@ -603,9 +603,6 @@ const PreviousValueExample = () => {
   // hook for the same field, so the log also shows that nested changes get the right previous value.
   const handleNicknameChange = useCallback(
     (next: string, prev: string) => {
-      // React Hook Form can notify again after setValue without a new value; skip those
-      if (next === prev) return;
-
       setChanges((log) => [...log, `${JSON.stringify(prev)} → ${JSON.stringify(next)}`]);
 
       const capitalized = next.charAt(0).toUpperCase() + next.slice(1);

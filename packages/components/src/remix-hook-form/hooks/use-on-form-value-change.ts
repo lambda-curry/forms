@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   useFormContext,
   type FieldPath,
@@ -26,7 +26,8 @@ export interface UseOnFormValueChangeOptions<
    */
   name: TName;
   /**
-   * Callback function that runs when the field value changes
+   * Callback function that runs when the field value changes.
+   * Not called when a notification leaves the value unchanged (compared with `Object.is`).
    * @param value - The new value of the watched field
    * @param prevValue - The previous value of the watched field
    */
@@ -84,11 +85,21 @@ export const useOnFormValueChange = <
   const contextMethods = useFormContext<TFieldValues>();
   const formMethods = (providedMethods || contextMethods) as WatchableFormMethods<TFieldValues> | null;
 
+  // `methods` from useRemixForm is a new object on every render, but watch and getValues are stable.
+  // Subscribing on those (and reading onChange through a ref) keeps one subscription alive across
+  // renders, so the tracked previous value survives a render that happens before RHF notifies
+  // (e.g. useFieldArray's append).
+  const watch = formMethods?.watch;
+  const getValues = formMethods?.getValues;
+  const onChangeRef = useRef(onChange);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
   useEffect(() => {
     // Early return if no form methods are available or hook is disabled
-    if (!enabled || !formMethods || !formMethods.watch || !formMethods.getValues) return;
-
-    const { watch, getValues } = formMethods;
+    if (!enabled || !watch || !getValues) return;
 
     // Track the previous value ourselves: inside a watch callback the form state already holds the
     // new value, so getValues(name) cannot provide it. Seeding here also resets it when `name` changes.
@@ -103,14 +114,14 @@ export const useOnFormValueChange = <
       // onChange: a setValue on this field inside onChange re-enters this callback synchronously.
       prevValue = currentValue;
 
-      // Only trigger onChange if the watched field changed
-      if (changedFieldName === name) {
-        onChange(currentValue, previousValue);
+      // Only trigger onChange if the watched field changed. RHF notifies twice for a setValue on a
+      // controlled field, so skip notifications that leave the value as it was.
+      if (changedFieldName === name && !Object.is(currentValue, previousValue)) {
+        onChangeRef.current(currentValue, previousValue);
       }
     }) as WatchObserver<TFieldValues>);
 
     // Cleanup subscription on unmount
-
     return () => subscription.unsubscribe();
-  }, [name, onChange, enabled, formMethods]);
+  }, [name, enabled, watch, getValues]);
 };
