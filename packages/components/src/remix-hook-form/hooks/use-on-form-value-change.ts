@@ -97,14 +97,16 @@ export const useOnFormValueChange = <
     // Subscribe to the field value changes
     const subscription = watch(((_value, { name: changedFieldName }) => {
       const currentValue = getValues(name);
+      const previousValue = prevValue;
+
+      // Update tracking on every notification (reset() fires without a field name), and before
+      // onChange: a setValue on this field inside onChange re-enters this callback synchronously.
+      prevValue = currentValue;
 
       // Only trigger onChange if the watched field changed
       if (changedFieldName === name) {
-        onChange(currentValue, prevValue);
+        onChange(currentValue, previousValue);
       }
-
-      // Keep tracking through other updates too (e.g. reset() fires without a field name)
-      prevValue = currentValue;
     }) as WatchObserver<TFieldValues>);
 
     // Cleanup subscription on unmount

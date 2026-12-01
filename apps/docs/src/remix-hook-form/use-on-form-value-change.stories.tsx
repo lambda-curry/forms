@@ -609,12 +609,12 @@ const PreviousValueExample = () => {
 
   return (
     <RemixFormProvider {...methods}>
-      <form onSubmit={methods.handleSubmit} className="w-96 space-y-4">
+      <fetcher.Form onSubmit={methods.handleSubmit} className="w-96 space-y-4">
         <TextField name="nickname" label="Nickname" description="The callback receives the new and previous value" />
         <p data-testid="last-change">
           {lastChange ? `Changed from "${lastChange.prev}" to "${lastChange.next}"` : 'No changes yet'}
         </p>
-      </form>
+      </fetcher.Form>
     </RemixFormProvider>
   );
 };
