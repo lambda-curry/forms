@@ -4,6 +4,7 @@ import { useOnFormValueChange } from '@lambdacurry/forms/remix-hook-form/hooks/u
 import { Select } from '@lambdacurry/forms/remix-hook-form/select';
 import { TextField } from '@lambdacurry/forms/remix-hook-form/text-field';
 import type { Meta, StoryContext, StoryObj } from '@storybook/react-vite';
+import { useFieldArray } from 'react-hook-form';
 import { expect, userEvent, within, waitFor } from '@storybook/test';
 import { useState, useMemo, useCallback } from 'react';
 import { useFetcher } from 'react-router';
@@ -641,7 +642,7 @@ const PreviousValueExample = () => {
 };
 
 const getChangeLog = (canvas: ReturnType<typeof within>) =>
-  canvas.getAllByRole('listitem').map((item) => item.textContent);
+  canvas.getAllByRole('listitem').map((item: HTMLElement) => item.textContent);
 
 export const PreviousValue: Story = {
   play: async ({ canvasElement }: StoryContext) => {
@@ -665,6 +666,70 @@ export const PreviousValue: Story = {
   decorators: [
     withReactRouterStubDecorator({
       routes: [{ path: '/', Component: PreviousValueExample }],
+    }),
+  ],
+};
+
+// ============================================================================
+// Story 5: Field Array
+// ============================================================================
+type GuestListFormData = { guests: { name: string }[] };
+
+const FieldArrayExample = () => {
+  const fetcher = useFetcher();
+  const [changes, setChanges] = useState<string[]>([]);
+
+  const methods = useRemixForm<GuestListFormData>({
+    defaultValues: { guests: [] },
+    fetcher,
+    submitConfig: { action: '/', method: 'post' },
+  });
+
+  const { fields, append } = useFieldArray({ control: methods.control, name: 'guests' });
+
+  // useFieldArray re-renders before it reports the change, so this also checks that the hook's
+  // tracked previous value survives a render (useRemixForm returns a new methods object each time).
+  const handleGuestsChange = useCallback(
+    (next: GuestListFormData['guests'], prev: GuestListFormData['guests']) =>
+      setChanges((log) => [...log, `${prev.length} → ${next.length} guests`]),
+    [],
+  );
+
+  useOnFormValueChange({
+    name: 'guests',
+    methods,
+    onChange: handleGuestsChange,
+  });
+
+  return (
+    <RemixFormProvider {...methods}>
+      <fetcher.Form onSubmit={methods.handleSubmit} className="w-96 space-y-4">
+        <Button type="button" onClick={() => append({ name: `Guest ${fields.length + 1}` })}>
+          Add guest
+        </Button>
+        <p>{fields.length} guests</p>
+        <p data-testid="guest-changes">{changes.length ? changes.join(', ') : 'No changes yet'}</p>
+      </fetcher.Form>
+    </RemixFormProvider>
+  );
+};
+
+export const FieldArray: Story = {
+  play: async ({ canvasElement }: StoryContext) => {
+    const canvas = within(canvasElement);
+
+    const addButton = await canvas.findByRole('button', { name: /add guest/i });
+    expect(canvas.getByTestId('guest-changes')).toHaveTextContent('No changes yet');
+
+    await userEvent.click(addButton);
+    await userEvent.click(addButton);
+
+    await canvas.findByText('2 guests');
+    await waitFor(() => expect(canvas.getByTestId('guest-changes')).toHaveTextContent(/^0 → 1 guests, 1 → 2 guests$/));
+  },
+  decorators: [
+    withReactRouterStubDecorator({
+      routes: [{ path: '/', Component: FieldArrayExample }],
     }),
   ],
 };
